@@ -1,0 +1,40 @@
+name: CI Check & Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check-and-build:
+    name: Typecheck, Manifest & Production Build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript & Svelte check
+        run: npm run check
+
+      - name: Validate legacy migration manifest (dry run)
+        run: npm run db:migrate-legacy -- --dry-run
+
+      - name: Production SvelteKit + Vercel Adapter build
+        env:
+          BETTER_AUTH_SECRET: ci-build-verification-only-secret-ieee-sb-ce-kgr-32chars
+          BETTER_AUTH_URL: http://localhost:5173
+        run: npm run build

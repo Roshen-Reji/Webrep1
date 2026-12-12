@@ -1,0 +1,191 @@
+{
+	"siteSettings": {
+		"branchName": "IEEE SB CE KGR",
+		"foundingYear": 2015,
+		"joinIeeeUrl": "https://www.ieee.org/membership/join/index.html",
+		"contactEmail": "sb.cek@ieee.org",
+		"baselineMembers": 200,
+		"baselineEvents": 50,
+		"baselineAwards": 15
+	},
+	"societies": [
+		{
+			"id": "soc_sb",
+			"slug": "sb",
+			"name": "IEEE Student Branch CE Kidangoor",
+			"shortCode": "SB",
+			"accentColor": "#00629B",
+			"bgStyle": "dot_matrix",
+			"bgImageUrl": null,
+			"pyramidTier": 1,
+			"description": "Official IEEE Student Branch at College of Engineering Kidangoor (Est. 2015), advancing technology for humanity across Region 10 Kerala Section.",
+			"sortOrder": 1
+		},
+		{
+			"id": "soc_cs",
+			"slug": "cs",
+			"name": "IEEE Computer Society SBC CEK",
+			"shortCode": "CS",
+			"accentColor": "#B45309",
+			"bgStyle": "svg_blueprint",
+			"bgImageUrl": null,
+			"pyramidTier": 1,
+			"description": "Student Branch Chapter focused on software engineering, algorithms, UI/UX systems, and open developer communities.",
+			"sortOrder": 2
+		},
+		{
+			"id": "soc_wie",
+			"slug": "wie",
+			"name": "IEEE Women in Engineering AG CEK",
+			"shortCode": "WIE",
+			"accentColor": "#7C3AED",
+			"bgStyle": "dot_matrix",
+			"bgImageUrl": null,
+			"pyramidTier": 1,
+			"description": "Affinity Group championing women engineers, technical mentorship, scholarships, and inclusive leadership.",
+			"sortOrder": 3
+		},
+		{
+			"id": "soc_pes",
+			"slug": "pes",
+			"name": "IEEE Power & Energy Society SBC CEK",
+			"shortCode": "PES",
+			"accentColor": "#00629B",
+			"bgStyle": "svg_blueprint",
+			"bgImageUrl": null,
+			"pyramidTier": 2,
+			"description": "Student Branch Chapter advancing power systems, renewable grids, energy sustainability, and field engineering visits.",
+			"sortOrder": 4
+		},
+		{
+			"id": "soc_ras",
+			"slug": "ras",
+			"name": "IEEE Robotics & Automation Society SBC CEK",
+			"shortCode": "RAS",
+			"accentColor": "#00747D",
+			"bgStyle": "dot_matrix",
+			"bgImageUrl": null,
+			"pyramidTier": 2,
+			"description": "Student Branch Chapter driving embedded hardware, robotics prototyping, and automation challenges.",
+			"sortOrder": 5
+		}
+	],
+	"committeeYears": [
+		{ "id": "year_2026_27", "label": "2026-27", "isCurrent": true, "sortOrder": 1 },
+		{ "id": "year_2025_26", "label": "2025-26", "isCurrent": false, "sortOrder": 2 },
+		{ "id": "year_2024_25", "label": "2024-25", "isCurrent": false, "sortOrder": 3 }
+	],
+	"tags": [
+		{ "id": "tag_flagship", "slug": "flagship", "name": "Flagship" },
+		{ "id": "tag_workshop", "slug": "workshop", "name": "Workshop" },
+		{ "id": "tag_ui_ux", "slug": "ui-ux", "name": "UI/UX" },
+		{ "id": "tag_flutter", "slug": "flutter", "name": "Flutter" },
+		{ "id": "tag_git", "slug": "git", "name": "Git" }
+	],
+	"faculty": [],
+	"members": [],
+	"events": [
+		{
+			"id": "ev_legacy_synergio",
+			"slug": "synergio-flagship-summit",
+			"title": "Synergio — All-Kerala Technical Summit",
+			"summary": "Flagship multi-track technical and leadership summit hosted by IEEE SB CE Kidangoor uniting student delegates across Kerala Section.",
+			"contentMarkdown": "## Overview\n**Synergio** is IEEE SB CE Kidangoor's all-Kerala flagship initiative combining hands-on engineering workshops, leadership panels, and collaborative design sprints.\n\n## Core Tracks\n- Technical hands-on sessions across software and hardware\n- Student leadership & IEEE volunteering pathways\n- Inter-collegiate networking across Kochi Hub & Kerala Section",
+			"societySlug": "sb",
+			"mode": "offline",
+			"feeInr": 0,
+			"startDate": "2024-10-18T09:30:00.000Z",
+			"endDate": "2024-10-19T16:30:00.000Z",
+			"timeLabel": "09:30 AM – 04:30 PM IST",
+			"venue": "College of Engineering Kidangoor Campus",
+			"isFeatured": true,
+			"tagSlugs": ["flagship"]
+		},
+		{
+			"id": "ev_legacy_excelsior",
+			"slug": "excelsior-technical-fest",
+			"title": "Excelsior — Inter-College Tech Series",
+			"summary": "Multi-discipline competition and workshop showcase spanning hardware debugging (Circuitron), product sprints (BuildX), and UI/UX challenges.",
+			"contentMarkdown": "## Program Highlights\n- **Circuitron:** Hardware troubleshooting and circuit design challenge\n- **BuildX:** Product ideation and rapid prototyping\n- **Technical Workshops:** Peer-led hands-on tracks open to CEK and visiting delegates",
+			"societySlug": "sb",
+			"mode": "offline",
+			"feeInr": 0,
+			"startDate": "2024-03-14T09:30:00.000Z",
+			"endDate": "2024-03-15T16:30:00.000Z",
+			"timeLabel": "09:30 AM – 04:30 PM IST",
+			"venue": "CE Kidangoor Auditorium & Labs",
+			"isFeatured": true,
+			"tagSlugs": ["flagship", "workshop"]
+		},
+		{
+			"id": "ev_legacy_figma101",
+			"slug": "figma101-ui-ux-workshop",
+			"title": "Figma101 — Interface Design Bootcamp",
+			"summary": "Hands-on introduction to component-driven interface design, wireframing, and collaborative prototyping.",
+			"contentMarkdown": "## Session Focus\nPractical Figma workflows led by IEEE Computer Society SBC CEK covering design tokens, auto-layout, and interactive prototypes for student teams.",
+			"societySlug": "cs",
+			"mode": "online",
+			"feeInr": 0,
+			"startDate": "2024-08-24T19:00:00.000Z",
+			"endDate": "2024-08-24T20:30:00.000Z",
+			"timeLabel": "07:00 PM – 08:30 PM IST",
+			"venue": "Google Meet (Online)",
+			"isFeatured": true,
+			"tagSlugs": ["workshop", "ui-ux"]
+		}
+	],
+	"achievements": [
+		{
+			"id": "ach_legacy_founded_2015",
+			"slug": "ieee-sb-cek-chartered-2015",
+			"title": "IEEE Student Branch Chartered at CE Kidangoor",
+			"year": 2015,
+			"summary": "Established in 2015 under IEEE Region 10 (India Council, Kerala Section, Kochi Hub) to champion student technical excellence.",
+			"storyMarkdown": "Chartered in **2015** at College of Engineering Kidangoor, IEEE SB CE KGR established a dedicated student platform uniting aspiring engineers across Computer Science, Electronics, Electrical, and Civil streams with global IEEE standards and Kerala Section mentorship.",
+			"societySlug": "sb",
+			"isFeatured": false,
+			"showInMemoryLane": true
+		},
+		{
+			"id": "ach_legacy_cs_2024",
+			"slug": "emerging-cs-sbc-award-2024",
+			"title": "Emerging Computer Society Student Branch Chapter Award",
+			"year": 2024,
+			"summary": "IEEE Computer Society SBC CE Kidangoor honored by the IEEE CS Kerala Chapter for technical initiative, teamwork, and student impact.",
+			"storyMarkdown": "Recognized by the **IEEE Computer Society Kerala Chapter** in 2024 for sustained hands-on workshops, coding bootcamps, UI/UX sprints, and collaborative chapter leadership.",
+			"societySlug": "cs",
+			"isFeatured": true,
+			"showInMemoryLane": true
+		},
+		{
+			"id": "ach_legacy_wie_2025",
+			"slug": "wie-scholarship-recognition-2025",
+			"title": "IEEE WIE Scholarship Recognition",
+			"year": 2025,
+			"summary": "Student member recognition under IEEE Women in Engineering (WIE) celebrating leadership and technical excellence at CE Kidangoor.",
+			"storyMarkdown": "Awarded under **IEEE Women in Engineering (WIE)** in 2025, highlighting the CE Kidangoor Affinity Group's ongoing commitment to mentorship and inclusive participation in engineering.",
+			"societySlug": "wie",
+			"isFeatured": true,
+			"showInMemoryLane": true
+		}
+	],
+	"gallery": [],
+	"websites": [
+		{
+			"id": "web_join_ieee",
+			"slug": "ieee-join",
+			"title": "Official IEEE Student Membership Portal",
+			"targetUrl": "https://www.ieee.org/membership/join/index.html",
+			"mode": "redirect",
+			"isProtectedOrigin": true
+		},
+		{
+			"id": "web_kerala_section",
+			"slug": "kerala-section",
+			"title": "IEEE Kerala Section Portal",
+			"targetUrl": "https://ieeekerala.org/",
+			"mode": "redirect",
+			"isProtectedOrigin": false
+		}
+	]
+}
