@@ -19,8 +19,8 @@
 </script>
 
 <script lang="ts">
-	import { onMount, tick, untrack } from 'svelte';
-	import { ChevronLeft, ChevronRight, X } from 'lucide-svelte';
+	import { onMount, tick, untrack } from "svelte";
+	import { ChevronLeft, ChevronRight, X } from "lucide-svelte";
 	import {
 		detectImageFormat,
 		formatMediaLabel,
@@ -280,14 +280,14 @@
 
 		untrack(() => {
 			if (!next) {
-				if (currentPayload && phase !== 'closing' && phase !== 'idle') {
+				if (currentPayload && phase !== "closing" && phase !== "idle") {
 					requestClose();
 				}
 				return;
 			}
 
 			// Case A: Stepping to another photo while already open/mounting
-			if (currentPayload && (phase === 'open' || phase === 'mounting')) {
+			if (currentPayload && (phase === "open" || phase === "mounting")) {
 				if (
 					currentPayload.photo.id !== next.photo.id ||
 					currentPayload.mode !== next.mode
@@ -297,10 +297,11 @@
 					fullErrored = false;
 					currentPayload = next;
 					targetRect = computeTargetRect(next.naturalAspect);
-					if (phase === 'mounting') {
+					if (phase === "mounting") {
 						clearTimersAndRafs();
-						phase = 'open';
-						activeTransform = 'translate3d(0px, 0px, 0) scale(1, 1)';
+						phase = "open";
+						activeTransform =
+							"translate3d(0px, 0px, 0) scale(1, 1)";
 						scrimVisible = true;
 						hudVisible = true;
 						allowResizeTransition = true;
@@ -312,7 +313,8 @@
 			// Case B: Fresh expand from sourceRect (start FLIP flight)
 			clearTimersAndRafs();
 			previouslyFocusedEl =
-				typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+				typeof document !== "undefined" &&
+				document.activeElement instanceof HTMLElement
 					? document.activeElement
 					: null;
 
@@ -326,7 +328,7 @@
 			const nextTarget = computeTargetRect(next.naturalAspect);
 			targetRect = nextTarget;
 
-			if (next.mode === 'lightbox') {
+			if (next.mode === "lightbox") {
 				lockBodyOverflow();
 				tick().then(() => {
 					closeBtnEl?.focus({ preventScroll: true });
@@ -334,15 +336,15 @@
 			}
 
 			if (reducedMotion) {
-				phase = 'mounting';
-				activeTransform = 'translate3d(0px, 0px, 0) scale(1, 1)';
+				phase = "mounting";
+				activeTransform = "translate3d(0px, 0px, 0) scale(1, 1)";
 				scrimVisible = false;
 				hudVisible = false;
 				openRaf1 = requestAnimationFrame(() => {
 					void flyingCardEl?.offsetWidth;
 					openRaf2 = requestAnimationFrame(() => {
-						if (phase !== 'mounting') return;
-						phase = 'open';
+						if (phase !== "mounting") return;
+						phase = "open";
 						scrimVisible = true;
 						hudVisible = true;
 					});
@@ -350,8 +352,11 @@
 				return;
 			}
 
-			phase = 'mounting';
-			activeTransform = computeInvertedTransform(next.sourceRect, nextTarget);
+			phase = "mounting";
+			activeTransform = computeInvertedTransform(
+				next.sourceRect,
+				nextTarget,
+			);
 			scrimVisible = false;
 			hudVisible = false;
 
@@ -360,15 +365,15 @@
 				openRaf2 = requestAnimationFrame(() => {
 					if (phase !== "mounting") return;
 					phase = "open";
-					activeTransform = 'translate3d(0px, 0px, 0) scale(1, 1)';
+					activeTransform = "translate3d(0px, 0px, 0) scale(1, 1)";
 					scrimVisible = true;
 
 					hudStaggerTimer = setTimeout(() => {
-						if (phase === 'open') hudVisible = true;
+						if (phase === "open") hudVisible = true;
 					}, 100);
 
 					openDoneTimer = setTimeout(() => {
-						if (phase === 'open') allowResizeTransition = true;
+						if (phase === "open") allowResizeTransition = true;
 					}, 440);
 				});
 			});
