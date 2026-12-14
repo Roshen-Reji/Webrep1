@@ -205,7 +205,8 @@ export async function getApprovedEventBySlug(slug: string): Promise<{
 					societyId: gallery.societyId,
 					year: gallery.year,
 					imageUrl: gallery.imageUrl,
-					blurhash: gallery.blurhash
+					blurhash: gallery.blurhash,
+					createdAt: gallery.createdAt
 				})
 				.from(gallery)
 				.where(and(eq(gallery.eventId, row.id), eq(gallery.approvalStatus, 'approved')))
@@ -221,6 +222,7 @@ export async function getApprovedEventBySlug(slug: string): Promise<{
 			},
 			photos: photoRows.map((p) => ({
 				...p,
+				createdAt: p.createdAt.toISOString(),
 				eventTitle: row.title,
 				societyCode: row.societyCode,
 				societySlug: row.societySlug
@@ -401,7 +403,8 @@ export async function getApprovedGallery(): Promise<PublicGalleryItem[]> {
 				societySlug: soc?.slug ?? null,
 				year: row.year,
 				imageUrl: row.imageUrl,
-				blurhash: row.blurhash
+				blurhash: row.blurhash,
+				createdAt: row.createdAt.toISOString()
 			};
 		});
 	} catch {

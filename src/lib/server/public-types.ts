@@ -100,4 +100,5 @@ export interface PublicGalleryItem {
 	year: number;
 	imageUrl: string;
 	blurhash: string | null;
+	createdAt?: string | null;
 }
