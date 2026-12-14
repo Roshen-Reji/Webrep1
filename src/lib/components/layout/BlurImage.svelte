@@ -1,5 +1,10 @@
 <script lang="ts">
 	import { decode } from 'blurhash';
+	import {
+		buildMediaUrl,
+		detectImageFormat,
+		isDirectPassthroughFormat
+	} from '$lib/utils/media-format';
 
 	let {
 		src = null,
@@ -35,10 +40,7 @@
 	let errored = $state(false);
 
 	function buildTransformUrl(url: string, width: number): string {
-		if (!url.includes('ik.imagekit.io')) return url;
-		const separator = url.includes('?') ? '&' : '?';
-		if (url.includes('tr=')) return url;
-		return `${url}${separator}tr=w-${width},f-auto,q-82`;
+		return buildMediaUrl(url, 'custom', width);
 	}
 
 	const resolvedSrc = $derived.by(() => {
@@ -49,6 +51,7 @@
 
 	const resolvedSrcSet = $derived.by(() => {
 		if (!src || !src.includes('ik.imagekit.io')) return undefined;
+		if (isDirectPassthroughFormat(detectImageFormat(src))) return undefined;
 		return widths.map((w) => `${buildTransformUrl(src, w)} ${w}w`).join(', ');
 	});
 

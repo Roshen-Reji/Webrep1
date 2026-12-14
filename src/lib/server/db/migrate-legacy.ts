@@ -20,6 +20,24 @@ import {
 } from './schema';
 import { RESERVED_SLUGS } from '../../validation/admin';
 
+const mediaUrlSchema = z
+	.string()
+	.trim()
+	.refine(
+		(val) => {
+			if (val.startsWith('/')) {
+				return !val.startsWith('//') && val.length > 1;
+			}
+			try {
+				const parsed = new URL(val);
+				return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+			} catch {
+				return false;
+			}
+		},
+		{ message: 'Enter a valid http(s):// URL or root-relative /path.' }
+	);
+
 const MigrationManifestSchema = z.object({
 	siteSettings: z
 		.object({
@@ -41,7 +59,7 @@ const MigrationManifestSchema = z.object({
 				shortCode: z.string().min(1).max(16),
 				accentColor: z.string().regex(/^#[0-9a-fA-F]{6}$/),
 				bgStyle: z.enum(['dot_matrix', 'svg_blueprint', 'image']).default('dot_matrix'),
-				bgImageUrl: z.string().url().nullable().optional(),
+				bgImageUrl: mediaUrlSchema.nullable().optional(),
 				pyramidTier: z.number().int().min(1).max(3).default(1),
 				description: z.string().optional(),
 				sortOrder: z.number().int().default(0)
@@ -76,7 +94,7 @@ const MigrationManifestSchema = z.object({
 				department: z.string().min(2),
 				email: z.string().email().nullable().optional(),
 				message: z.string().nullable().optional(),
-				imageUrl: z.string().url().nullable().optional(),
+				imageUrl: mediaUrlSchema.nullable().optional(),
 				blurhash: z.string().nullable().optional(),
 				sortOrder: z.number().int().default(0),
 				isActive: z.boolean().default(true)
@@ -91,7 +109,7 @@ const MigrationManifestSchema = z.object({
 				role: z.string().min(2),
 				societySlug: z.string().nullable().optional(),
 				termYearLabel: z.string().min(4),
-				imageUrl: z.string().url().nullable().optional(),
+				imageUrl: mediaUrlSchema.nullable().optional(),
 				blurhash: z.string().nullable().optional(),
 				linkedinUrl: z.string().url().nullable().optional(),
 				githubUrl: z.string().url().nullable().optional(),
@@ -116,7 +134,7 @@ const MigrationManifestSchema = z.object({
 				timeLabel: z.string().nullable().optional(),
 				venue: z.string().min(2),
 				registrationUrl: z.string().url().nullable().optional(),
-				coverImageUrl: z.string().url().nullable().optional(),
+				coverImageUrl: mediaUrlSchema.nullable().optional(),
 				coverBlurhash: z.string().nullable().optional(),
 				isFeatured: z.boolean().default(false),
 				tagSlugs: z.array(z.string()).default([])
@@ -133,7 +151,7 @@ const MigrationManifestSchema = z.object({
 				summary: z.string().min(5),
 				storyMarkdown: z.string().min(5),
 				societySlug: z.string().nullable().optional(),
-				coverImageUrl: z.string().url().nullable().optional(),
+				coverImageUrl: mediaUrlSchema.nullable().optional(),
 				coverBlurhash: z.string().nullable().optional(),
 				isFeatured: z.boolean().default(false),
 				showInMemoryLane: z.boolean().default(false)
@@ -149,7 +167,7 @@ const MigrationManifestSchema = z.object({
 				eventSlug: z.string().nullable().optional(),
 				societySlug: z.string().nullable().optional(),
 				year: z.number().int().min(2000).max(2100),
-				imageUrl: z.string().url(),
+				imageUrl: mediaUrlSchema,
 				blurhash: z.string().nullable().optional()
 			})
 		)

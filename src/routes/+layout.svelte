@@ -70,6 +70,7 @@
 			foundingYear={data.siteSettings.foundingYear}
 			contactEmail={data.siteSettings.contactEmail}
 			joinIeeeUrl={data.siteSettings.joinIeeeUrl}
+			societies={data.societies}
 			onOpenJoinModal={openJoinModal}
 		/>
 

@@ -1,18 +1,34 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { flip } from 'svelte/animate';
 	import { cubicOut } from 'svelte/easing';
-	import { Camera, ChevronLeft, ChevronRight, Maximize2, X } from 'lucide-svelte';
+	import { Camera, ChevronLeft, ChevronRight, Globe, LayoutGrid, Maximize2, X } from 'lucide-svelte';
 	import BlurImage from '$lib/components/layout/BlurImage.svelte';
 	import AsciiFrame from '$lib/components/motion/AsciiFrame.svelte';
 	import FilterBar from '$lib/components/public/FilterBar.svelte';
+	import GalleryGlobe from '$lib/components/public/GalleryGlobe.svelte';
 	import type { PublicGalleryItem } from '$lib/server/public-data';
+	import {
+		buildMediaUrl,
+		detectImageFormat,
+		formatMediaLabel,
+		isAlphaOrVectorFormat
+	} from '$lib/utils/media-format';
 
 	let { data } = $props();
 
+	let viewMode = $state<'sphere' | 'grid'>('sphere');
 	let selectedYear = $state('all');
 	let selectedSociety = $state('all');
 	let dialogEl: HTMLDialogElement | undefined = $state();
 	let activeIndex = $state<number | null>(null);
+
+	onMount(() => {
+		const reducedMq = window.matchMedia('(prefers-reduced-motion: reduce)');
+		if (reducedMq.matches) {
+			viewMode = 'grid';
+		}
+	});
 
 	const yearOptions = $derived.by(() => {
 		const counts = new Map<string, number>();
@@ -50,6 +66,10 @@
 
 	const activePhoto: PublicGalleryItem | null = $derived(
 		activeIndex !== null ? (filteredPhotos[activeIndex] ?? null) : null
+	);
+
+	const activePhotoFormat = $derived(
+		activePhoto ? detectImageFormat(activePhoto.imageUrl) : 'unknown'
 	);
 
 	function openLightbox(idx: number) {
@@ -93,18 +113,63 @@
 
 <svelte:window onkeydown={handleKeydown} />
 
-<section class="mx-auto max-w-7xl space-y-10 px-4 py-12 sm:px-6 lg:py-16">
-	<AsciiFrame
-		headingTag="h1"
-		index="GALLERY"
-		tag="VISUAL ARCHIVE"
-		title="Event Photography &amp; Campus Moments"
-		subtitle="BlurHash-progressive gallery across workshops, technical competitions, WIE outreach, and annual branch assemblies."
-		status={`${data.photos.length} PHOTOS`}
-	/>
+<section class="mx-auto max-w-7xl space-y-8 px-4 py-12 sm:px-6 lg:py-16">
+	<div
+		data-section-label="Gallery"
+		class="flex flex-col justify-between gap-6 lg:flex-row lg:items-end"
+	>
+		<div class="min-w-0 flex-1">
+			<AsciiFrame
+				headingTag="h1"
+				index="GALLERY"
+				tag="VISUAL ARCHIVE"
+				title="Event Photography &amp; Campus Moments"
+				subtitle="Explore an interactive 3D orbit or filtered archive across workshops, technical competitions, WIE outreach, and branch assemblies."
+				status={`${data.photos.length} PHOTOS`}
+			/>
+		</div>
+
+		{#if data.photos.length > 0}
+			<div
+				role="group"
+				aria-label="Gallery View Mode"
+				class="inline-flex shrink-0 self-start border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-1 lg:self-auto"
+			>
+				<button
+					type="button"
+					aria-pressed={viewMode === 'sphere'}
+					onclick={() => (viewMode = 'sphere')}
+					class={`inline-flex items-center gap-1.5 px-3.5 py-2 font-mono text-xs font-semibold uppercase tracking-wider transition-colors ${
+						viewMode === 'sphere'
+							? 'bg-[var(--ieee-blue)] text-white'
+							: 'text-[var(--ieee-navy)] hover:text-[var(--ieee-blue)]'
+					}`}
+				>
+					<Globe class="h-3.5 w-3.5" aria-hidden="true" />
+					<span>3D Sphere</span>
+				</button>
+				<button
+					type="button"
+					aria-pressed={viewMode === 'grid'}
+					onclick={() => (viewMode = 'grid')}
+					class={`inline-flex items-center gap-1.5 px-3.5 py-2 font-mono text-xs font-semibold uppercase tracking-wider transition-colors ${
+						viewMode === 'grid'
+							? 'bg-[var(--ieee-blue)] text-white'
+							: 'text-[var(--ieee-navy)] hover:text-[var(--ieee-blue)]'
+					}`}
+				>
+					<LayoutGrid class="h-3.5 w-3.5" aria-hidden="true" />
+					<span>Archive Grid</span>
+				</button>
+			</div>
+		{/if}
+	</div>
 
 	{#if data.photos.length > 0}
-		<div class="space-y-3 border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4">
+		<div
+			data-section-label="Filters"
+			class="space-y-3 border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4"
+		>
 			<div class="flex flex-wrap items-center justify-between gap-3">
 				<span class="font-mono text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
 					Filter by Year
@@ -135,67 +200,80 @@
 			</div>
 		</div>
 
-		{#if filteredPhotos.length > 0}
-			<div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-				{#each filteredPhotos as photo, idx (photo.id)}
-					<div
-						animate:flip={{ duration: 260, easing: cubicOut }}
-						class="group border border-[var(--border-hairline)] bg-[var(--bg-surface)] transition-colors hover:border-[var(--ieee-blue)]"
-					>
-						<button
-							type="button"
-							onclick={() => openLightbox(idx)}
-							class="relative block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ieee-blue)]"
-						>
-							<BlurImage
-								src={photo.imageUrl}
-								blurhash={photo.blurhash}
-								alt={photo.title}
-								aspectRatio="4 / 3"
-								fallbackLabel={photo.societyCode ?? 'IEEE'}
-							/>
-							<span
-								class="pointer-events-none absolute right-2.5 bottom-2.5 inline-flex items-center gap-1 border border-white/25 bg-black/65 px-2 py-1 font-mono text-[10px] text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+		<div data-section-label="Showcase">
+			{#if filteredPhotos.length > 0}
+				{#if viewMode === 'sphere'}
+					<GalleryGlobe
+						photos={filteredPhotos}
+						onOpenLightbox={openLightbox}
+						onSwitchToGrid={() => (viewMode = 'grid')}
+					/>
+				{:else}
+					<div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+						{#each filteredPhotos as photo, idx (photo.id)}
+							{@const fmt = detectImageFormat(photo.imageUrl)}
+							<div
+								animate:flip={{ duration: 260, easing: cubicOut }}
+								class="group border border-[var(--border-hairline)] bg-[var(--bg-surface)] transition-colors hover:border-[var(--ieee-blue)]"
 							>
-								<Maximize2 class="h-3 w-3" aria-hidden="true" />
-								<span>INSPECT</span>
-							</span>
-						</button>
+								<button
+									type="button"
+									onclick={() => openLightbox(idx)}
+									class="relative block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ieee-blue)]"
+								>
+									<BlurImage
+										src={photo.imageUrl}
+										blurhash={photo.blurhash}
+										alt={photo.title}
+										aspectRatio="4 / 3"
+										objectFit={fmt === 'svg' ? 'contain' : 'cover'}
+										imgClassName={fmt === 'svg' ? 'p-2' : ''}
+										fallbackLabel={photo.societyCode ?? 'IEEE'}
+									/>
+									<span
+										class="pointer-events-none absolute right-2.5 bottom-2.5 inline-flex items-center gap-1 border border-white/25 bg-black/65 px-2 py-1 font-mono text-[10px] text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+									>
+										<Maximize2 class="h-3 w-3" aria-hidden="true" />
+										<span>INSPECT</span>
+									</span>
+								</button>
 
-						<div class="border-t border-[var(--border-hairline)] p-4">
-							<div class="flex items-center justify-between gap-2 font-mono text-[11px] text-[var(--text-muted)]">
-								<span class="text-[var(--ieee-blue)]">
-									[{photo.societyCode ?? 'SB'}] · {photo.year}
-								</span>
-								{#if photo.eventTitle}
-									<span class="truncate">{photo.eventTitle}</span>
-								{/if}
+								<div class="border-t border-[var(--border-hairline)] p-4">
+									<div class="flex items-center justify-between gap-2 font-mono text-[11px] text-[var(--text-muted)]">
+										<span class="text-[var(--ieee-blue)]">
+											[{photo.societyCode ?? 'SB'}] · {photo.year}
+										</span>
+										{#if photo.eventTitle}
+											<span class="truncate">{photo.eventTitle}</span>
+										{/if}
+									</div>
+									<h2 class="mt-1.5 font-[var(--font-display)] text-base font-bold text-[var(--ieee-navy)]">
+										{photo.title}
+									</h2>
+									{#if photo.caption}
+										<p class="mt-1 line-clamp-2 text-xs text-[var(--text-muted)]">{photo.caption}</p>
+									{/if}
+								</div>
 							</div>
-							<h2 class="mt-1.5 font-[var(--font-display)] text-base font-bold text-[var(--ieee-navy)]">
-								{photo.title}
-							</h2>
-							{#if photo.caption}
-								<p class="mt-1 line-clamp-2 text-xs text-[var(--text-muted)]">{photo.caption}</p>
-							{/if}
-						</div>
+						{/each}
 					</div>
-				{/each}
-			</div>
-		{:else}
-			<div class="border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-8 text-center">
-				<p class="text-sm text-[var(--text-muted)]">No photos match this filter combination.</p>
-				<button
-					type="button"
-					onclick={() => {
-						selectedYear = 'all';
-						selectedSociety = 'all';
-					}}
-					class="mt-4 border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-4 py-2 font-mono text-xs font-semibold text-[var(--ieee-blue)] hover:border-[var(--ieee-blue)]"
-				>
-					Reset Filters
-				</button>
-			</div>
-		{/if}
+				{/if}
+			{:else}
+				<div class="border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-8 text-center">
+					<p class="text-sm text-[var(--text-muted)]">No photos match this filter combination.</p>
+					<button
+						type="button"
+						onclick={() => {
+							selectedYear = 'all';
+							selectedSociety = 'all';
+						}}
+						class="mt-4 border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-4 py-2 font-mono text-xs font-semibold text-[var(--ieee-blue)] hover:border-[var(--ieee-blue)]"
+					>
+						Reset Filters
+					</button>
+				</div>
+			{/if}
+		</div>
 	{:else}
 		<div class="border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-8">
 			<div class="flex items-center gap-2 font-mono text-xs text-[var(--ieee-blue)]">
@@ -217,14 +295,17 @@
 <dialog
 	bind:this={dialogEl}
 	onclose={() => (activeIndex = null)}
+	onclick={(e) => {
+		if (e.target === dialogEl) closeLightbox();
+	}}
 	aria-label={activePhoto?.title ?? 'Gallery Lightbox'}
-	class="m-auto w-[min(94vw,64rem)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-0 text-[var(--text-primary)] backdrop:bg-slate-950/75"
+	class="m-auto w-[min(94vw,64rem)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-0 text-[var(--ieee-navy)] backdrop:bg-slate-950/75"
 >
 	{#if activePhoto}
 		<div class="flex items-center justify-between border-b border-[var(--border-hairline)] px-4 py-3 sm:px-6">
 			<div class="min-w-0">
 				<p class="font-mono text-[11px] uppercase tracking-wider text-[var(--ieee-blue)]">
-					[{activePhoto.societyCode ?? 'SB'}] · {activePhoto.year}
+					[{activePhoto.societyCode ?? 'SB'}] · {activePhoto.year} · {formatMediaLabel(activePhotoFormat)}
 					{#if activeIndex !== null}
 						· {activeIndex + 1} / {filteredPhotos.length}
 					{/if}
@@ -262,11 +343,15 @@
 			</div>
 		</div>
 
-		<div class="bg-slate-950">
+		<div
+			class={`flex items-center justify-center bg-[var(--bg-surface-muted)] ${
+				isAlphaOrVectorFormat(activePhotoFormat) ? 'p-3 sm:p-6' : ''
+			}`}
+		>
 			<img
-				src={activePhoto.imageUrl}
+				src={buildMediaUrl(activePhoto.imageUrl, 'inspect')}
 				alt={activePhoto.title}
-				class="mx-auto max-h-[70vh] w-full object-contain"
+				class="mx-auto max-h-[78vh] max-w-[90vw] object-contain"
 			/>
 		</div>
 

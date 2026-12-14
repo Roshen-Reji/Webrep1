@@ -50,6 +50,34 @@ const optionalUrl = z
 	.nullable()
 	.default(null);
 
+const isSafeMediaRef = (val: string): boolean => {
+	if (val.startsWith('/')) {
+		return !val.startsWith('//') && val.length > 1;
+	}
+	try {
+		const u = new URL(val);
+		return u.protocol === 'http:' || u.protocol === 'https:';
+	} catch {
+		return false;
+	}
+};
+
+const requiredMediaUrl = z
+	.string()
+	.trim()
+	.min(2, 'Image URL is required.')
+	.refine(isSafeMediaRef, { message: 'Enter a valid http(s):// image URL or /sample/... path.' });
+
+const optionalMediaUrl = z
+	.string()
+	.trim()
+	.refine((val) => !val || isSafeMediaRef(val), {
+		message: 'Enter a valid http(s):// image URL or /sample/... path.'
+	})
+	.transform((val) => val || null)
+	.nullable()
+	.default(null);
+
 const optionalText = z
 	.string()
 	.trim()
@@ -78,7 +106,7 @@ export const eventInputSchema = z.object({
 	timeLabel: optionalText,
 	venue: z.string().trim().min(2, 'Venue is required.').max(180),
 	registrationUrl: optionalUrl,
-	coverImageUrl: optionalUrl,
+	coverImageUrl: optionalMediaUrl,
 	coverBlurhash: optionalText,
 	isFeatured: z.boolean().default(false),
 	tagsCsv: z.string().trim().max(300).default('')
@@ -89,7 +117,7 @@ export const memberInputSchema = z.object({
 	role: z.string().trim().min(2, 'Position/role is required.').max(120),
 	societyId: optionalText,
 	termYearId: z.string().trim().min(1, 'Term year is required.'),
-	imageUrl: optionalUrl,
+	imageUrl: optionalMediaUrl,
 	blurhash: optionalText,
 	linkedinUrl: optionalUrl,
 	githubUrl: optionalUrl,
@@ -113,7 +141,7 @@ export const achievementInputSchema = z.object({
 	summary: z.string().trim().min(10, 'Summary must be at least 10 characters.').max(400),
 	storyMarkdown: z.string().trim().min(10, 'Full story is required.').max(20000),
 	societyId: optionalText,
-	coverImageUrl: optionalUrl,
+	coverImageUrl: optionalMediaUrl,
 	coverBlurhash: optionalText,
 	isFeatured: z.boolean().default(false),
 	showInMemoryLane: z.boolean().default(true)
@@ -125,7 +153,7 @@ export const galleryItemInputSchema = z.object({
 	eventId: optionalText,
 	societyId: optionalText,
 	year: z.coerce.number().int().min(2015).max(2100),
-	imageUrl: z.string().trim().url('Image URL is required.'),
+	imageUrl: requiredMediaUrl,
 	blurhash: optionalText
 });
 
@@ -139,7 +167,7 @@ export const galleryBatchInputSchema = z.object({
 			z.object({
 				title: z.string().trim().min(2).max(140),
 				caption: optionalText,
-				imageUrl: z.string().trim().url(),
+				imageUrl: requiredMediaUrl,
 				blurhash: optionalText
 			})
 		)
@@ -182,7 +210,7 @@ export const facultyInputSchema = z.object({
 		.or(z.literal(''))
 		.transform((v) => v || null),
 	message: optionalText,
-	imageUrl: optionalUrl,
+	imageUrl: optionalMediaUrl,
 	blurhash: optionalText,
 	sortOrder: z.coerce.number().int().min(0).max(999).default(0),
 	isActive: z.boolean().default(true)
@@ -210,7 +238,7 @@ export const societyInputSchema = z.object({
 	shortCode: z.string().trim().toUpperCase().min(1).max(12),
 	accentColor: z.string().trim().regex(/^#[0-9a-fA-F]{6}$/, 'Use a 6-digit hex color like #00629B.'),
 	bgStyle: z.enum(['dot_matrix', 'svg_blueprint', 'image']).default('dot_matrix'),
-	bgImageUrl: optionalUrl,
+	bgImageUrl: optionalMediaUrl,
 	pyramidTier: z.coerce.number().int().min(1).max(3).default(1),
 	description: optionalText,
 	sortOrder: z.coerce.number().int().min(0).max(999).default(0)

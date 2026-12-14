@@ -1,7 +1,11 @@
 <script lang="ts">
 	import { ImagePlus, Loader2, Trash2, UploadCloud } from 'lucide-svelte';
 	import BlurImage from '$lib/components/layout/BlurImage.svelte';
-	import { compressImageToWebP, formatBytes } from '$lib/utils/compress';
+	import {
+		ACCEPTED_IMAGE_MIME_TYPES,
+		compressImageToWebP,
+		formatBytes
+	} from '$lib/utils/compress';
 
 	export interface UploadedMediaItem {
 		url: string;
@@ -42,7 +46,9 @@
 
 	async function uploadSingleFile(file: File): Promise<UploadedMediaItem> {
 		const compressed = await compressImageToWebP(file);
-		statusMessage = `Compressed ${formatBytes(compressed.originalBytes)} → ${formatBytes(compressed.compressedBytes)} WebP. Uploading to ImageKit...`;
+		statusMessage = compressed.passthrough
+			? `Prepared ${(compressed.format ?? 'media').toUpperCase()} (${formatBytes(compressed.originalBytes)}) passthrough. Uploading to ImageKit...`
+			: `Compressed ${formatBytes(compressed.originalBytes)} → ${formatBytes(compressed.compressedBytes)} WebP. Uploading to ImageKit...`;
 
 		const authRes = await fetch('/api/admin/upload-auth', {
 			method: 'POST',
@@ -109,7 +115,7 @@
 
 			const totalOriginal = results.reduce((sum, r) => sum + r.originalBytes, 0);
 			const totalCompressed = results.reduce((sum, r) => sum + r.compressedBytes, 0);
-			statusMessage = `Uploaded ${results.length} WebP file${results.length > 1 ? 's' : ''} (${formatBytes(totalOriginal)} → ${formatBytes(totalCompressed)}).`;
+			statusMessage = `Uploaded ${results.length} media file${results.length > 1 ? 's' : ''} (${formatBytes(totalOriginal)} → ${formatBytes(totalCompressed)}).`;
 
 			onUploaded?.(results);
 		} catch (err) {
@@ -135,7 +141,7 @@
 			{label}
 		</span>
 		<span class="font-mono text-[11px] text-[var(--ieee-cyan)]">
-			WebP &lt;180KB + BlurHash
+			WebP / SVG / GIF / HEIC + BlurHash
 		</span>
 	</div>
 
@@ -192,7 +198,7 @@
 			<input
 				bind:this={inputEl}
 				type="file"
-				accept="image/*"
+				accept={ACCEPTED_IMAGE_MIME_TYPES}
 				{multiple}
 				class="hidden"
 				onchange={(e) => handleFiles(e.currentTarget.files)}
@@ -213,7 +219,7 @@
 						: 'Drop image here or click to select'}
 				</p>
 				<p class="mt-0.5 font-mono text-[11px] text-[var(--text-muted)]">
-					Resizes to ≤1600px WebP in browser before direct ImageKit upload
+					Compresses rasters to ≤1600px WebP; preserves SVG/GIF (≤2MB) &amp; HEIC (&lt;4MB)
 				</p>
 			{/if}
 		</div>

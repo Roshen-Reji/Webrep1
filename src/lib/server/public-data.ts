@@ -11,98 +11,40 @@ import {
 	societies,
 	tags
 } from '$lib/server/db/schema';
-import type { PublicSiteSettings, PublicSocietySummary } from '../../routes/+layout.server';
+import {
+	SAMPLE_ACHIEVEMENTS,
+	SAMPLE_COMMITTEE_YEARS,
+	SAMPLE_EVENTS,
+	SAMPLE_FACULTY,
+	SAMPLE_GALLERY,
+	SAMPLE_MEMBERS
+} from '$lib/server/db/sample-data';
+import type {
+	PublicAchievement,
+	PublicEvent,
+	PublicFaculty,
+	PublicGalleryItem,
+	PublicMember,
+	PublicSiteSettings,
+	PublicSocietySummary
+} from '$lib/server/public-types';
 
-export interface PublicEvent {
-	id: string;
-	slug: string;
-	title: string;
-	summary: string;
-	contentMarkdown: string;
-	societyId: string;
-	societyCode: string;
-	societyName: string;
-	societySlug: string;
-	societyColor: string;
-	mode: 'online' | 'offline' | 'hybrid';
-	feeInr: number;
-	startDate: string;
-	endDate: string | null;
-	timeLabel: string | null;
-	venue: string;
-	registrationUrl: string | null;
-	coverImageUrl: string | null;
-	coverBlurhash: string | null;
-	isFeatured: boolean;
-	tags: Array<{ slug: string; name: string }>;
-}
-
-export interface PublicMember {
-	id: string;
-	name: string;
-	role: string;
-	societyId: string | null;
-	societyCode: string;
-	societyName: string;
-	termYearId: string;
-	imageUrl: string | null;
-	blurhash: string | null;
-	linkedinUrl: string | null;
-	githubUrl: string | null;
-	portfolioUrl: string | null;
-	sortOrder: number;
-}
-
-export interface PublicFaculty {
-	id: string;
-	name: string;
-	role: string;
-	department: string;
-	email: string | null;
-	message: string | null;
-	imageUrl: string | null;
-	blurhash: string | null;
-	sortOrder: number;
-}
-
-export interface PublicAchievement {
-	id: string;
-	slug: string;
-	title: string;
-	year: number;
-	summary: string;
-	storyMarkdown: string;
-	societyId: string | null;
-	societyCode: string | null;
-	societyName: string | null;
-	coverImageUrl: string | null;
-	coverBlurhash: string | null;
-	isFeatured: boolean;
-	showInMemoryLane: boolean;
-}
-
-export interface PublicGalleryItem {
-	id: string;
-	title: string;
-	caption: string | null;
-	eventId: string | null;
-	eventTitle: string | null;
-	societyId: string | null;
-	societyCode: string | null;
-	societySlug: string | null;
-	year: number;
-	imageUrl: string;
-	blurhash: string | null;
-}
+export type {
+	PublicAchievement,
+	PublicEvent,
+	PublicFaculty,
+	PublicGalleryItem,
+	PublicMember
+};
 
 export async function getImpactNumbers(settings: PublicSiteSettings) {
 	const yearsActive = Math.max(1, new Date().getFullYear() - settings.foundingYear);
 
 	if (!hasDatabaseUrl()) {
 		return {
-			members: settings.baselineMembers,
-			events: settings.baselineEvents,
-			awards: settings.baselineAwards,
+			members: settings.baselineMembers + SAMPLE_MEMBERS.length,
+			events: settings.baselineEvents + SAMPLE_EVENTS.length,
+			awards: settings.baselineAwards + SAMPLE_ACHIEVEMENTS.length,
 			yearsActive
 		};
 	}
@@ -140,7 +82,7 @@ export async function getImpactNumbers(settings: PublicSiteSettings) {
 }
 
 export async function getApprovedEvents(): Promise<PublicEvent[]> {
-	if (!hasDatabaseUrl()) return [];
+	if (!hasDatabaseUrl()) return SAMPLE_EVENTS;
 
 	try {
 		const rows = await db
@@ -210,7 +152,11 @@ export async function getApprovedEventBySlug(slug: string): Promise<{
 	event: PublicEvent | null;
 	photos: PublicGalleryItem[];
 }> {
-	if (!hasDatabaseUrl()) return { event: null, photos: [] };
+	if (!hasDatabaseUrl()) {
+		const event = SAMPLE_EVENTS.find((ev) => ev.slug === slug) ?? null;
+		const photos = event ? SAMPLE_GALLERY.filter((p) => p.eventId === event.id) : [];
+		return { event, photos };
+	}
 
 	try {
 		const rows = await db
@@ -286,7 +232,7 @@ export async function getApprovedEventBySlug(slug: string): Promise<{
 }
 
 export async function getApprovedFaculty(): Promise<PublicFaculty[]> {
-	if (!hasDatabaseUrl()) return [];
+	if (!hasDatabaseUrl()) return SAMPLE_FACULTY;
 	try {
 		return await db
 			.select({
@@ -316,10 +262,16 @@ export async function getApprovedExecom(requestedYearLabel?: string): Promise<{
 }> {
 	const facultyList = await getApprovedFaculty();
 	if (!hasDatabaseUrl()) {
+		const activeYear = requestedYearLabel
+			? (SAMPLE_COMMITTEE_YEARS.find((y) => y.label === requestedYearLabel) ?? null)
+			: (SAMPLE_COMMITTEE_YEARS.find((y) => y.isCurrent) ?? SAMPLE_COMMITTEE_YEARS[0] ?? null);
+
 		return {
-			years: [{ id: 'year_2026_27', label: '2026-27', isCurrent: true }],
-			activeYear: { id: 'year_2026_27', label: '2026-27', isCurrent: true },
-			members: [],
+			years: SAMPLE_COMMITTEE_YEARS,
+			activeYear,
+			members: activeYear
+				? SAMPLE_MEMBERS.filter((m) => m.termYearId === activeYear.id)
+				: [],
 			faculty: facultyList
 		};
 	}
@@ -382,7 +334,7 @@ export async function getApprovedExecom(requestedYearLabel?: string): Promise<{
 }
 
 export async function getApprovedAchievements(): Promise<PublicAchievement[]> {
-	if (!hasDatabaseUrl()) return [];
+	if (!hasDatabaseUrl()) return SAMPLE_ACHIEVEMENTS;
 	try {
 		const [rows, societyRows] = await Promise.all([
 			db
@@ -419,7 +371,7 @@ export async function getApprovedAchievements(): Promise<PublicAchievement[]> {
 }
 
 export async function getApprovedGallery(): Promise<PublicGalleryItem[]> {
-	if (!hasDatabaseUrl()) return [];
+	if (!hasDatabaseUrl()) return SAMPLE_GALLERY;
 	try {
 		const [rows, societyRows, eventRows] = await Promise.all([
 			db
