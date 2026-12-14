@@ -2,7 +2,16 @@
 	import { onMount } from 'svelte';
 	import { flip } from 'svelte/animate';
 	import { cubicOut } from 'svelte/easing';
-	import { Camera, ChevronLeft, ChevronRight, Globe, LayoutGrid, Maximize2, X } from 'lucide-svelte';
+	import {
+		Camera,
+		ChevronLeft,
+		ChevronRight,
+		Globe,
+		LayoutGrid,
+		Maximize2,
+		RefreshCw,
+		X
+	} from 'lucide-svelte';
 	import BlurImage from '$lib/components/layout/BlurImage.svelte';
 	import AsciiFrame from '$lib/components/motion/AsciiFrame.svelte';
 	import FilterBar from '$lib/components/public/FilterBar.svelte';
@@ -18,6 +27,8 @@
 	let { data } = $props();
 
 	let viewMode = $state<'sphere' | 'grid'>('sphere');
+	let isMobileViewport = $state(false);
+	let batchOffset = $state(0);
 	let selectedYear = $state('all');
 	let selectedSociety = $state('all');
 	let dialogEl: HTMLDialogElement | undefined = $state();
@@ -25,9 +36,16 @@
 
 	onMount(() => {
 		const reducedMq = window.matchMedia('(prefers-reduced-motion: reduce)');
+		const mobileMq = window.matchMedia('(max-width: 767px)');
 		if (reducedMq.matches) {
 			viewMode = 'grid';
 		}
+		isMobileViewport = mobileMq.matches;
+		const onMobileChange = () => {
+			isMobileViewport = mobileMq.matches;
+		};
+		mobileMq.addEventListener('change', onMobileChange);
+		return () => mobileMq.removeEventListener('change', onMobileChange);
 	});
 
 	const yearOptions = $derived.by(() => {
@@ -64,6 +82,12 @@
 		})
 	);
 
+	const maxSphereNodes = $derived(isMobileViewport ? 16 : 24);
+	const hasBatchControls = $derived(
+		viewMode === 'sphere' && filteredPhotos.length > maxSphereNodes
+	);
+	const sphereLabel = $derived(selectedSociety === 'all' ? 'Gallery' : selectedSociety);
+
 	const activePhoto: PublicGalleryItem | null = $derived(
 		activeIndex !== null ? (filteredPhotos[activeIndex] ?? null) : null
 	);
@@ -71,6 +95,11 @@
 	const activePhotoFormat = $derived(
 		activePhoto ? detectImageFormat(activePhoto.imageUrl) : 'unknown'
 	);
+
+	function shuffleBatch() {
+		if (filteredPhotos.length <= maxSphereNodes) return;
+		batchOffset = (batchOffset + maxSphereNodes) % filteredPhotos.length;
+	}
 
 	function openLightbox(idx: number) {
 		activeIndex = idx;
@@ -113,7 +142,8 @@
 
 <svelte:window onkeydown={handleKeydown} />
 
-<section class="mx-auto max-w-7xl space-y-8 px-4 py-12 sm:px-6 lg:py-16">
+<!-- Compact Header & Filter Controls -->
+<section class="mx-auto max-w-7xl space-y-6 px-4 pt-10 pb-4 sm:px-6 lg:pt-14">
 	<div
 		data-section-label="Gallery"
 		class="flex flex-col justify-between gap-6 lg:flex-row lg:items-end"
@@ -124,43 +154,56 @@
 				index="GALLERY"
 				tag="VISUAL ARCHIVE"
 				title="Event Photography &amp; Campus Moments"
-				subtitle="Explore an interactive 3D orbit or filtered archive across workshops, technical competitions, WIE outreach, and branch assemblies."
+				subtitle="Explore our 3D editorial orbit or filtered archive across workshops, technical competitions, WIE outreach, and branch assemblies."
 				status={`${data.photos.length} PHOTOS`}
 			/>
 		</div>
 
 		{#if data.photos.length > 0}
-			<div
-				role="group"
-				aria-label="Gallery View Mode"
-				class="inline-flex shrink-0 self-start border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-1 lg:self-auto"
-			>
-				<button
-					type="button"
-					aria-pressed={viewMode === 'sphere'}
-					onclick={() => (viewMode = 'sphere')}
-					class={`inline-flex items-center gap-1.5 px-3.5 py-2 font-mono text-xs font-semibold uppercase tracking-wider transition-colors ${
-						viewMode === 'sphere'
-							? 'bg-[var(--ieee-blue)] text-white'
-							: 'text-[var(--ieee-navy)] hover:text-[var(--ieee-blue)]'
-					}`}
+			<div class="flex flex-wrap items-center gap-2 self-start lg:self-auto">
+				{#if hasBatchControls}
+					<button
+						type="button"
+						onclick={shuffleBatch}
+						class="inline-flex items-center gap-1.5 border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 font-mono text-xs font-semibold uppercase tracking-wider text-[var(--ieee-sky)] transition-colors hover:border-[var(--ieee-blue)]"
+					>
+						<RefreshCw class="h-3.5 w-3.5" aria-hidden="true" />
+						<span>Shuffle ({maxSphereNodes}/{filteredPhotos.length})</span>
+					</button>
+				{/if}
+
+				<div
+					role="group"
+					aria-label="Gallery View Mode"
+					class="inline-flex shrink-0 border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-1"
 				>
-					<Globe class="h-3.5 w-3.5" aria-hidden="true" />
-					<span>3D Sphere</span>
-				</button>
-				<button
-					type="button"
-					aria-pressed={viewMode === 'grid'}
-					onclick={() => (viewMode = 'grid')}
-					class={`inline-flex items-center gap-1.5 px-3.5 py-2 font-mono text-xs font-semibold uppercase tracking-wider transition-colors ${
-						viewMode === 'grid'
-							? 'bg-[var(--ieee-blue)] text-white'
-							: 'text-[var(--ieee-navy)] hover:text-[var(--ieee-blue)]'
-					}`}
-				>
-					<LayoutGrid class="h-3.5 w-3.5" aria-hidden="true" />
-					<span>Archive Grid</span>
-				</button>
+					<button
+						type="button"
+						aria-pressed={viewMode === 'sphere'}
+						onclick={() => (viewMode = 'sphere')}
+						class={`inline-flex items-center gap-1.5 px-3.5 py-2 font-mono text-xs font-semibold uppercase tracking-wider transition-colors ${
+							viewMode === 'sphere'
+								? 'bg-[var(--ieee-blue)] text-white'
+								: 'text-[var(--ieee-navy)] hover:text-[var(--ieee-blue)]'
+						}`}
+					>
+						<Globe class="h-3.5 w-3.5" aria-hidden="true" />
+						<span>3D Sphere</span>
+					</button>
+					<button
+						type="button"
+						aria-pressed={viewMode === 'grid'}
+						onclick={() => (viewMode = 'grid')}
+						class={`inline-flex items-center gap-1.5 px-3.5 py-2 font-mono text-xs font-semibold uppercase tracking-wider transition-colors ${
+							viewMode === 'grid'
+								? 'bg-[var(--ieee-blue)] text-white'
+								: 'text-[var(--ieee-navy)] hover:text-[var(--ieee-blue)]'
+						}`}
+					>
+						<LayoutGrid class="h-3.5 w-3.5" aria-hidden="true" />
+						<span>Archive Grid</span>
+					</button>
+				</div>
 			</div>
 		{/if}
 	</div>
@@ -179,6 +222,7 @@
 					selected={selectedYear}
 					onSelect={(v) => {
 						selectedYear = v;
+						batchOffset = 0;
 						activeIndex = null;
 					}}
 					ariaLabel="Filter gallery by year"
@@ -193,22 +237,45 @@
 					selected={selectedSociety}
 					onSelect={(v) => {
 						selectedSociety = v;
+						batchOffset = 0;
 						activeIndex = null;
 					}}
 					ariaLabel="Filter gallery by society"
 				/>
 			</div>
 		</div>
+	{:else}
+		<div class="border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-8">
+			<div class="flex items-center gap-2 font-mono text-xs text-[var(--ieee-blue)]">
+				<Camera class="h-4 w-4" aria-hidden="true" />
+				<span>VISUAL ARCHIVE</span>
+			</div>
+			<h2 class="mt-3 font-[var(--font-display)] text-xl font-bold text-[var(--ieee-navy)]">
+				Gallery Curation Ready
+			</h2>
+			<p class="mt-2 text-sm text-[var(--text-muted)]">
+				Faculty-approved photography from IEEE SB CE Kidangoor workshops, AGMs, and competitions
+				will appear here as items are published via the ImageKit asset pipeline.
+			</p>
+		</div>
+	{/if}
+</section>
 
-		<div data-section-label="Showcase">
-			{#if filteredPhotos.length > 0}
-				{#if viewMode === 'sphere'}
+<!-- Full-Bleed 3D Editorial Stage or Centered Archive Grid -->
+{#if data.photos.length > 0}
+	<section data-section-label="Showcase" class="w-full">
+		{#if filteredPhotos.length > 0}
+			{#if viewMode === 'sphere'}
+				<div class="w-full pb-8">
 					<GalleryGlobe
 						photos={filteredPhotos}
+						activeLabel={sphereLabel}
+						{batchOffset}
 						onOpenLightbox={openLightbox}
-						onSwitchToGrid={() => (viewMode = 'grid')}
 					/>
-				{:else}
+				</div>
+			{:else}
+				<div class="mx-auto max-w-7xl px-4 pt-4 pb-16 sm:px-6">
 					<div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
 						{#each filteredPhotos as photo, idx (photo.id)}
 							{@const fmt = detectImageFormat(photo.imageUrl)}
@@ -257,8 +324,10 @@
 							</div>
 						{/each}
 					</div>
-				{/if}
-			{:else}
+				</div>
+			{/if}
+		{:else}
+			<div class="mx-auto max-w-7xl px-4 pt-4 pb-16 sm:px-6">
 				<div class="border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-8 text-center">
 					<p class="text-sm text-[var(--text-muted)]">No photos match this filter combination.</p>
 					<button
@@ -266,30 +335,17 @@
 						onclick={() => {
 							selectedYear = 'all';
 							selectedSociety = 'all';
+							batchOffset = 0;
 						}}
 						class="mt-4 border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-4 py-2 font-mono text-xs font-semibold text-[var(--ieee-blue)] hover:border-[var(--ieee-blue)]"
 					>
 						Reset Filters
 					</button>
 				</div>
-			{/if}
-		</div>
-	{:else}
-		<div class="border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-8">
-			<div class="flex items-center gap-2 font-mono text-xs text-[var(--ieee-blue)]">
-				<Camera class="h-4 w-4" aria-hidden="true" />
-				<span>VISUAL ARCHIVE</span>
 			</div>
-			<h2 class="mt-3 font-[var(--font-display)] text-xl font-bold text-[var(--ieee-navy)]">
-				Gallery Curation Ready
-			</h2>
-			<p class="mt-2 text-sm text-[var(--text-muted)]">
-				Faculty-approved photography from IEEE SB CE Kidangoor workshops, AGMs, and competitions
-				will appear here as items are published via the ImageKit asset pipeline.
-			</p>
-		</div>
-	{/if}
-</section>
+		{/if}
+	</section>
+{/if}
 
 <!-- Accessible Modal Lightbox -->
 <dialog

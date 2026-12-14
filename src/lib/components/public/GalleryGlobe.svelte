@@ -1,46 +1,40 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { LayoutGrid, RefreshCw } from 'lucide-svelte';
 	import type { PublicGalleryItem } from '$lib/server/public-types';
 	import {
 		buildMediaUrl,
-		computeTileFrameSize,
 		detectImageFormat,
 		isAlphaOrVectorFormat
 	} from '$lib/utils/media-format';
-	import { getSocietyGlyph } from '$lib/utils/society-glyphs';
 	import GalleryInspectOverlay from './GalleryInspectOverlay.svelte';
 
 	type PointerMode = 'IDLE' | 'HOVERING' | 'PRESSING' | 'DRAGGING' | 'INSPECTING_HOLD';
 
-	interface SpherePoint {
-		x: number;
-		y: number;
-		z: number;
-	}
-
-	interface GlobeEntry {
+	interface SphereNode {
 		photo: PublicGalleryItem;
 		originalIndex: number;
-		point: SpherePoint;
+		normal: { x: number; y: number; z: number };
+		latDeg: number;
+		lonDeg: number;
 	}
 
 	let {
 		photos = [],
-		onOpenLightbox,
-		onSwitchToGrid
+		activeLabel = 'Gallery',
+		batchOffset = 0,
+		onOpenLightbox
 	}: {
 		photos: PublicGalleryItem[];
+		activeLabel?: string;
+		batchOffset?: number;
 		onOpenLightbox: (index: number) => void;
-		onSwitchToGrid?: () => void;
 	} = $props();
 
 	let stageEl: HTMLDivElement | undefined = $state();
-	let canvasEl: HTMLCanvasElement | undefined = $state();
+	let sphereRigEl: HTMLDivElement | undefined = $state();
 
 	let isMobile = $state(false);
 	let reducedMotion = $state(false);
-	let batchOffset = $state(0);
 	let hoveredId = $state<string | null>(null);
 	let pressingId = $state<string | null>(null);
 	let heldPhoto = $state<PublicGalleryItem | null>(null);
@@ -50,11 +44,12 @@
 	let tileDims = $state<Record<string, { w: number; h: number }>>({});
 	let loadedTiles = $state<Record<string, boolean>>({});
 
-	// Imperative non-reactive animation variables (60fps zero Svelte churn)
-	let stageWidth = 900;
-	let stageHeight = 580;
-	let rotY = 0.35;
-	let rotX = -0.18;
+	// Imperative non-reactive animation variables (60fps zero Svelte state churn)
+	let stageWidth = 1200;
+	let stageHeight = 640;
+	let sphereRadius = 240;
+	let rotY = 0.38; // radians
+	let rotX = -0.18; // radians
 	let velY = 0.0022;
 	let velX = 0;
 	let speedMultiplier = 1;
@@ -63,6 +58,7 @@
 	let parallaxTargetY = 0;
 	let isVisible = true;
 	let rafId = 0;
+	let needsLayoutSync = true;
 
 	let mode: PointerMode = 'IDLE';
 	let activePointerId: number | null = null;
@@ -70,64 +66,130 @@
 	let startY = 0;
 	let lastX = 0;
 	let lastY = 0;
-	let pressingEntry: GlobeEntry | null = null;
+	let pressingNode: SphereNode | null = null;
 	let holdTimer: ReturnType<typeof setTimeout> | undefined;
 
 	const tileEls: Record<string, HTMLButtonElement | undefined> = {};
+	const hoverBoosts: Record<string, number> = {};
 	const prefetchedUrls = new Set<string>();
 
 	const maxNodes = $derived(isMobile ? 16 : 24);
-	const defaultTileSize = $derived(isMobile ? { w: 112, h: 84 } : { w: 152, h: 114 });
+	const isCompactDensity = $derived(photos.length >= 6 && photos.length <= 10);
+	const baseFootprint = $derived.by(() => {
+		const base = isMobile ? 120 : 175;
+		return isCompactDensity ? Math.round(base * 1.12) : base;
+	});
+	const defaultTileSize = $derived({
+		w: baseFootprint,
+		h: Math.round(baseFootprint * 0.75)
+	});
 
-	const visibleEntries = $derived.by((): GlobeEntry[] => {
+	const yearSpanLabel = $derived.by(() => {
+		if (photos.length === 0) return '';
+		let minYear = Infinity;
+		let maxYear = -Infinity;
+		for (const item of photos) {
+			if (Number.isFinite(item.year)) {
+				if (item.year < minYear) minYear = item.year;
+				if (item.year > maxYear) maxYear = item.year;
+			}
+		}
+		if (!Number.isFinite(minYear) || !Number.isFinite(maxYear)) return '';
+		if (minYear === maxYear) return String(maxYear);
+		const startShort = String(minYear).slice(-2);
+		const endShort = String(maxYear).slice(-2);
+		return `${startShort}–${endShort}`;
+	});
+
+	const visibleNodes = $derived.by((): SphereNode[] => {
 		const total = photos.length;
 		if (total === 0) return [];
 
 		const count = Math.min(total, maxNodes);
-		const start = total > count ? batchOffset % total : 0;
+		const start = total > count ? ((batchOffset % total) + total) % total : 0;
 		const goldenAngle = Math.PI * (3 - Math.sqrt(5));
-		const result: GlobeEntry[] = [];
+		const result: SphereNode[] = [];
 
 		for (let i = 0; i < count; i++) {
 			const originalIndex = (start + i) % total;
 			const photo = photos[originalIndex];
-			let x = 0;
-			let y = 0;
-			let z = 1;
+
+			let latRad = 0;
+			let lonRad = 0;
 
 			if (count === 1) {
-				x = 0;
-				y = 0;
-				z = 1;
+				latRad = 0;
+				lonRad = 0;
 			} else if (count <= 5) {
-				// Equatorial Orbital Ring for sparse filtered sets
-				const theta = (2 * Math.PI * i) / count;
-				x = Math.cos(theta);
-				y = 0;
-				z = Math.sin(theta);
+				// Equatorial orbital ring for sparse filtered subsets
+				latRad = 0;
+				lonRad = (2 * Math.PI * i) / count;
 			} else {
-				// Uniform Fibonacci Golden Spiral distribution
-				y = 1 - (2 * i + 1) / count;
-				const r = Math.sqrt(Math.max(0, 1 - y * y));
-				const theta = goldenAngle * i;
-				x = r * Math.cos(theta);
-				z = r * Math.sin(theta);
+				// Uniform Fibonacci Golden Spiral coordinates
+				const y = 1 - (2 * i + 1) / count;
+				latRad = Math.asin(Math.max(-1, Math.min(1, y)));
+				lonRad = (goldenAngle * i) % (Math.PI * 2);
 			}
 
-			result.push({ photo, originalIndex, point: { x, y, z } });
+			const cosLat = Math.cos(latRad);
+			const normal = {
+				x: cosLat * Math.sin(lonRad),
+				y: Math.sin(latRad),
+				z: cosLat * Math.cos(lonRad)
+			};
+
+			result.push({
+				photo,
+				originalIndex,
+				normal,
+				latDeg: (latRad * 180) / Math.PI,
+				lonDeg: (lonRad * 180) / Math.PI
+			});
 		}
 
 		return result;
 	});
 
-	const hoveredEntry = $derived(
-		hoveredId ? (visibleEntries.find((entry) => entry.photo.id === hoveredId) ?? null) : null
+	const hoveredNode = $derived(
+		hoveredId ? (visibleNodes.find((node) => node.photo.id === hoveredId) ?? null) : null
 	);
-
-	const hasMoreThanCap = $derived(photos.length > maxNodes);
 
 	function clamp(val: number, min: number, max: number): number {
 		return Math.min(max, Math.max(min, val));
+	}
+
+	function computeEditorialTileSize(
+		naturalWidth: number,
+		naturalHeight: number,
+		maxFootprint: number
+	): { w: number; h: number } {
+		if (
+			!Number.isFinite(naturalWidth) ||
+			!Number.isFinite(naturalHeight) ||
+			naturalWidth <= 0 ||
+			naturalHeight <= 0
+		) {
+			return { w: maxFootprint, h: Math.round(maxFootprint * 0.75) };
+		}
+
+		// Preserve natural aspect ratio clamped cleanly between 0.65 (portrait) and 1.65 (landscape)
+		const ratio = clamp(naturalWidth / naturalHeight, 0.65, 1.65);
+		if (ratio >= 1) {
+			return {
+				w: maxFootprint,
+				h: Math.max(64, Math.round(maxFootprint / ratio))
+			};
+		}
+		return {
+			w: Math.max(64, Math.round(maxFootprint * ratio)),
+			h: maxFootprint
+		};
+	}
+
+	function computeSphereRadius(width: number, height: number, mobile: boolean, compact: boolean): number {
+		const raw = Math.min(width, height) * 0.36;
+		const clamped = mobile ? clamp(raw, 130, 190) : clamp(raw, 170, 300);
+		return compact ? Math.round(clamped * 0.88) : Math.round(clamped);
 	}
 
 	function prefetchInspectImage(url: string) {
@@ -146,7 +208,7 @@
 			holdTimer = undefined;
 		}
 		pressingId = null;
-		pressingEntry = null;
+		pressingNode = null;
 		chargeCoords = null;
 	}
 
@@ -156,13 +218,14 @@
 		heldOrigin = null;
 		isDragging = false;
 		mode = hoveredId ? 'HOVERING' : 'IDLE';
-		targetSpeedMultiplier = hoveredId ? 0.15 : 1;
+		targetSpeedMultiplier = hoveredId ? 0.12 : 1;
 	}
 
-	// Reset batch & interaction state when filter results change
+	// Re-sync 3D sphere placement when filtered photos, batch, or footprint change
 	$effect(() => {
-		photos;
-		batchOffset = 0;
+		visibleNodes;
+		baseFootprint;
+		needsLayoutSync = true;
 		hoveredId = null;
 		clearHoldState();
 		heldPhoto = null;
@@ -178,21 +241,13 @@
 		}
 	});
 
-	function shuffleBatch() {
-		if (photos.length <= maxNodes) return;
-		batchOffset = (batchOffset + maxNodes) % photos.length;
-		hoveredId = null;
-		clearHoldState();
-	}
-
 	function handleTileImageLoad(photo: PublicGalleryItem, img: HTMLImageElement) {
 		loadedTiles[photo.id] = true;
 		if (img.naturalWidth > 0 && img.naturalHeight > 0) {
-			const footprint = isMobile ? 128 : 184;
-			const sized = computeTileFrameSize(img.naturalWidth, img.naturalHeight, footprint);
+			const sized = computeEditorialTileSize(img.naturalWidth, img.naturalHeight, baseFootprint);
 			const prev = tileDims[photo.id];
-			if (!prev || prev.w !== sized.width || prev.h !== sized.height) {
-				tileDims[photo.id] = { w: sized.width, h: sized.height };
+			if (!prev || prev.w !== sized.w || prev.h !== sized.h) {
+				tileDims[photo.id] = sized;
 			}
 		}
 	}
@@ -215,12 +270,9 @@
 		if (e.pointerType === 'mouse' && e.button !== 0) return;
 
 		const target = e.target as HTMLElement | null;
-		// Allow toolbar control buttons outside the canvas/tiles to handle clicks normally
-		if (target?.closest('[data-globe-control]')) return;
-
 		const tileBtn = target?.closest<HTMLElement>('[data-globe-tile]');
 		const tileId = tileBtn?.dataset.globeTile ?? null;
-		const entry = tileId ? (visibleEntries.find((item) => item.photo.id === tileId) ?? null) : null;
+		const node = tileId ? (visibleNodes.find((item) => item.photo.id === tileId) ?? null) : null;
 
 		activePointerId = e.pointerId;
 		startX = e.clientX;
@@ -234,12 +286,12 @@
 			// Ignore capture errors in synthetic test environments
 		}
 
-		if (entry) {
+		if (node) {
 			mode = 'PRESSING';
-			pressingId = entry.photo.id;
-			pressingEntry = entry;
+			pressingId = node.photo.id;
+			pressingNode = node;
 			targetSpeedMultiplier = 0;
-			prefetchInspectImage(entry.photo.imageUrl);
+			prefetchInspectImage(node.photo.imageUrl);
 
 			const rect = stageEl.getBoundingClientRect();
 			chargeCoords = {
@@ -249,10 +301,10 @@
 
 			if (holdTimer) clearTimeout(holdTimer);
 			const origin = { x: e.clientX, y: e.clientY };
-			const heldCandidate = entry.photo;
+			const heldCandidate = node.photo;
 
 			holdTimer = setTimeout(() => {
-				if (mode !== 'PRESSING' || pressingEntry?.photo.id !== heldCandidate.id) return;
+				if (mode !== 'PRESSING' || pressingNode?.photo.id !== heldCandidate.id) return;
 				mode = 'INSPECTING_HOLD';
 				chargeCoords = null;
 				heldPhoto = heldCandidate;
@@ -272,7 +324,6 @@
 	function handleStagePointerMove(e: PointerEvent) {
 		if (!stageEl) return;
 
-		// Subtle parallax tilt when cursor drifts across stage while unhovered
 		if (e.pointerType === 'mouse' && activePointerId === null && !hoveredId && !reducedMotion) {
 			const rect = stageEl.getBoundingClientRect();
 			if (rect.width > 0 && rect.height > 0) {
@@ -325,11 +376,11 @@
 			}
 		}
 
-		if (mode === 'PRESSING' && pressingEntry) {
-			const targetIndex = pressingEntry.originalIndex;
+		if (mode === 'PRESSING' && pressingNode) {
+			const targetIndex = pressingNode.originalIndex;
 			clearHoldState();
 			mode = hoveredId ? 'HOVERING' : 'IDLE';
-			targetSpeedMultiplier = hoveredId ? 0.15 : 1;
+			targetSpeedMultiplier = hoveredId ? 0.12 : 1;
 			onOpenLightbox(targetIndex);
 			return;
 		}
@@ -342,7 +393,7 @@
 		isDragging = false;
 		clearHoldState();
 		mode = hoveredId ? 'HOVERING' : 'IDLE';
-		targetSpeedMultiplier = hoveredId ? 0.15 : 1;
+		targetSpeedMultiplier = hoveredId ? 0.12 : 1;
 	}
 
 	function handleStageKeydown(e: KeyboardEvent) {
@@ -365,10 +416,7 @@
 
 	onMount(() => {
 		const stage = stageEl;
-		const canvas = canvasEl;
-		if (!stage || !canvas) return;
-		const ctx = canvas.getContext('2d');
-		if (!ctx) return;
+		if (!stage) return;
 
 		const reducedMq = window.matchMedia('(prefers-reduced-motion: reduce)');
 		const mobileMq = window.matchMedia('(max-width: 767px)');
@@ -380,160 +428,34 @@
 			velX = 0;
 		}
 
-		let ringStroke = 'rgba(0, 98, 155, 0.14)';
-		let axisStroke = 'rgba(0, 98, 155, 0.24)';
-		let haloColor = 'rgba(0, 98, 155, 0.08)';
-		let dpr = 1;
-
-		function readThemeColors() {
-			const isDark = document.documentElement.classList.contains('dark');
-			if (isDark) {
-				ringStroke = 'rgba(56, 163, 224, 0.18)';
-				axisStroke = 'rgba(56, 189, 248, 0.28)';
-				haloColor = 'rgba(56, 163, 224, 0.12)';
-			} else {
-				ringStroke = 'rgba(0, 98, 155, 0.14)';
-				axisStroke = 'rgba(0, 98, 155, 0.24)';
-				haloColor = 'rgba(0, 98, 155, 0.07)';
-			}
-		}
-
 		function measureStage() {
-			if (!stage || !canvas || !ctx) return;
+			if (!stage) return;
 			const rect = stage.getBoundingClientRect();
-			stageWidth = Math.max(280, Math.floor(rect.width));
-			stageHeight = Math.max(380, Math.floor(rect.height));
-			dpr = Math.min(window.devicePixelRatio || 1, 2);
-
-			canvas.width = Math.floor(stageWidth * dpr);
-			canvas.height = Math.floor(stageHeight * dpr);
-			ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-		}
-
-		function projectPoint(
-			x: number,
-			y: number,
-			z: number,
-			cosY: number,
-			sinY: number,
-			cosX: number,
-			sinX: number,
-			radius: number,
-			focal: number
-		) {
-			const x1 = x * cosY + z * sinY;
-			const z1 = -x * sinY + z * cosY;
-			const y2 = y * cosX - z1 * sinX;
-			const z2 = y * sinX + z1 * cosX;
-			const s = focal / Math.max(1, focal - z2 * radius);
-			return {
-				u: x1 * radius * s,
-				v: y2 * radius * s,
-				z2
-			};
-		}
-
-		function drawWireframe(
-			cosY: number,
-			sinY: number,
-			cosX: number,
-			sinX: number,
-			radius: number,
-			focal: number
-		) {
-			if (!ctx) return;
-			ctx.clearRect(0, 0, stageWidth, stageHeight);
-
-			const cx = stageWidth * 0.5;
-			const cy = stageHeight * 0.5;
-
-			// Soft radial depth halo
-			const halo = ctx.createRadialGradient(cx, cy, radius * 0.1, cx, cy, radius * 1.48);
-			halo.addColorStop(0, haloColor);
-			halo.addColorStop(1, 'transparent');
-			ctx.fillStyle = halo;
-			ctx.fillRect(0, 0, stageWidth, stageHeight);
-
-			const segments = 48;
-			const latitudes = [-0.66, 0, 0.66];
-			ctx.strokeStyle = ringStroke;
-			ctx.lineWidth = 1;
-
-			// Latitude rings
-			for (const latY of latitudes) {
-				const r = Math.sqrt(Math.max(0, 1 - latY * latY));
-				ctx.beginPath();
-				for (let i = 0; i <= segments; i++) {
-					const angle = (i / segments) * Math.PI * 2;
-					const p = projectPoint(
-						r * Math.cos(angle),
-						latY,
-						r * Math.sin(angle),
-						cosY,
-						sinY,
-						cosX,
-						sinX,
-						radius,
-						focal
-					);
-					if (i === 0) ctx.moveTo(cx + p.u, cy + p.v);
-					else ctx.lineTo(cx + p.u, cy + p.v);
-				}
-				ctx.stroke();
-			}
-
-			// Longitude meridians
-			const meridians = [0, Math.PI / 3, (2 * Math.PI) / 3];
-			for (const phi of meridians) {
-				const cosPhi = Math.cos(phi);
-				const sinPhi = Math.sin(phi);
-				ctx.beginPath();
-				for (let i = 0; i <= segments; i++) {
-					const angle = (i / segments) * Math.PI * 2;
-					const r = Math.cos(angle);
-					const y = Math.sin(angle);
-					const p = projectPoint(
-						r * cosPhi,
-						y,
-						r * sinPhi,
-						cosY,
-						sinY,
-						cosX,
-						sinX,
-						radius,
-						focal
-					);
-					if (i === 0) ctx.moveTo(cx + p.u, cy + p.v);
-					else ctx.lineTo(cx + p.u, cy + p.v);
-				}
-				ctx.stroke();
-			}
-
-			// Polar axis markers
-			ctx.strokeStyle = axisStroke;
-			ctx.lineWidth = 1.25;
-			for (const poleY of [-1.06, 1.06]) {
-				const p = projectPoint(0, poleY, 0, cosY, sinY, cosX, sinX, radius, focal);
-				const px = cx + p.u;
-				const py = cy + p.v;
-				ctx.beginPath();
-				ctx.moveTo(px - 5, py);
-				ctx.lineTo(px + 5, py);
-				ctx.moveTo(px, py - 5);
-				ctx.lineTo(px, py + 5);
-				ctx.stroke();
+			stageWidth = Math.max(300, Math.floor(rect.width));
+			stageHeight = Math.max(480, Math.floor(rect.height));
+			const nextRadius = computeSphereRadius(stageWidth, stageHeight, isMobile, isCompactDensity);
+			if (nextRadius !== sphereRadius) {
+				sphereRadius = nextRadius;
+				needsLayoutSync = true;
 			}
 		}
 
 		function renderFrame() {
-			const entries = visibleEntries;
-			const count = entries.length;
+			const rig = sphereRigEl;
+			const nodes = visibleNodes;
+			const count = nodes.length;
+			if (!rig) return;
+
+			const nextRadius = computeSphereRadius(stageWidth, stageHeight, isMobile, isCompactDensity);
+			if (nextRadius !== sphereRadius) {
+				sphereRadius = nextRadius;
+				needsLayoutSync = true;
+			}
 
 			if (mode !== 'DRAGGING' && mode !== 'PRESSING' && mode !== 'INSPECTING_HOLD') {
 				speedMultiplier += (targetSpeedMultiplier - speedMultiplier) * 0.1;
 
 				if (count === 1) {
-					// Keep single photo gracefully centered with gentle parallax tilt
 					rotY += (parallaxTargetX * 0.14 - rotY) * 0.08;
 					rotX += (parallaxTargetY * -0.1 - rotX) * 0.08;
 				} else {
@@ -549,48 +471,64 @@
 				}
 			}
 
-			const radius = isMobile
-				? Math.max(115, Math.min(stageWidth * 0.36, stageHeight * 0.32, 174))
-				: Math.max(150, Math.min(stageWidth * 0.32, stageHeight * 0.36, 252));
-			const focal = 2.8 * radius;
+			const rotXDeg = (rotX * 180) / Math.PI;
+			const rotYDeg = (rotY * 180) / Math.PI;
+			rig.style.transform = `rotateX(${rotXDeg.toFixed(3)}deg) rotateY(${rotYDeg.toFixed(3)}deg)`;
 
 			const cosY = Math.cos(rotY);
 			const sinY = Math.sin(rotY);
 			const cosX = Math.cos(rotX);
 			const sinX = Math.sin(rotX);
 
-			drawWireframe(cosY, sinY, cosX, sinX, radius, focal);
-
 			for (let i = 0; i < count; i++) {
-				const entry = entries[i];
-				const el = tileEls[entry.photo.id];
+				const node = nodes[i];
+				const el = tileEls[node.photo.id];
 				if (!el) continue;
 
-				const { u, v, z2 } = projectPoint(
-					entry.point.x,
-					entry.point.y,
-					entry.point.z,
-					cosY,
-					sinY,
-					cosX,
-					sinX,
-					radius,
-					focal
-				);
+				// Rotate unit normal by sphereRig transform (rotateY then rotateX)
+				const z1 = -node.normal.x * sinY + node.normal.z * cosY;
+				const zPrime = node.normal.y * sinX + z1 * cosX;
 
-				const depthNorm = (z2 + 1) * 0.5;
-				const isFocused = hoveredId === entry.photo.id || pressingId === entry.photo.id;
-				const baseOpacity = 0.16 + depthNorm * 0.84;
-				const opacity = hoveredId && !isFocused ? baseOpacity * 0.78 : baseOpacity;
-				const depthScale = 0.6 + depthNorm * 0.48;
-				const finalScale = isFocused ? depthScale * 1.08 : depthScale;
-				const zIndex = Math.round((z2 + 1) * 100) + (isFocused ? 120 : 0);
+				const isFocused = hoveredId === node.photo.id || pressingId === node.photo.id;
+				const prevBoost = hoverBoosts[node.photo.id] ?? 0;
+				const targetBoost = isFocused ? 1 : 0;
+				const nextBoost = reducedMotion
+					? targetBoost
+					: prevBoost + (targetBoost - prevBoost) * 0.18;
+				const boostSettled = Math.abs(nextBoost - prevBoost) < 0.0008;
+				const finalBoost = boostSettled ? targetBoost : nextBoost;
+				hoverBoosts[node.photo.id] = finalBoost;
 
-				el.style.transform = `translate3d(${u.toFixed(1)}px, ${v.toFixed(1)}px, 0) scale(${finalScale.toFixed(3)}) translate(-50%, -50%)`;
-				el.style.opacity = opacity.toFixed(3);
-				el.style.zIndex = String(zIndex);
-				el.style.pointerEvents = z2 > -0.1 ? 'auto' : 'none';
+				if (needsLayoutSync || !boostSettled || prevBoost !== finalBoost) {
+					const zDist = sphereRadius + finalBoost * 22;
+					const scale = 1 + finalBoost * 0.04;
+					el.style.transform = `translate(-50%, -50%) rotateY(${node.lonDeg.toFixed(3)}deg) rotateX(${(-node.latDeg).toFixed(3)}deg) translateZ(${zDist.toFixed(2)}px) scale(${scale.toFixed(4)})`;
+				}
+
+				// Smooth atmospheric opacity: back hemisphere (0.10..0.24) -> front hemisphere (0.55..1.0)
+				let opacity: number;
+				if (zPrime <= 0) {
+					opacity = 0.1 + (zPrime + 1) * 0.14;
+				} else if (zPrime <= 0.16) {
+					opacity = 0.24 + (zPrime / 0.16) * 0.31;
+				} else {
+					opacity = 0.55 + ((zPrime - 0.16) / 0.84) * 0.45;
+				}
+
+				if (isFocused) {
+					opacity = Math.max(opacity, 0.96);
+				} else if (hoveredId && zPrime > 0) {
+					opacity *= 0.82;
+				}
+
+				// Prevent accidental hits on far-side cards
+				const canInteract = zPrime > 0.05;
+				el.style.opacity = clamp(opacity, 0.1, 1).toFixed(3);
+				el.style.pointerEvents = canInteract ? 'auto' : 'none';
+				el.tabIndex = canInteract ? 0 : -1;
 			}
+
+			needsLayoutSync = false;
 		}
 
 		function loop() {
@@ -615,7 +553,6 @@
 			}
 		}
 
-		readThemeColors();
 		measureStage();
 		renderFrame();
 
@@ -634,15 +571,6 @@
 			{ threshold: 0.02 }
 		);
 		intersectionObserver.observe(stage);
-
-		const themeObserver = new MutationObserver(() => {
-			readThemeColors();
-			renderFrame();
-		});
-		themeObserver.observe(document.documentElement, {
-			attributes: true,
-			attributeFilter: ['class']
-		});
 
 		const onReducedChange = () => {
 			reducedMotion = reducedMq.matches;
@@ -675,7 +603,6 @@
 			clearHoldState();
 			resizeObserver.disconnect();
 			intersectionObserver.disconnect();
-			themeObserver.disconnect();
 			reducedMq.removeEventListener('change', onReducedChange);
 			mobileMq.removeEventListener('change', onMobileChange);
 			window.removeEventListener('blur', onWindowBlur);
@@ -685,11 +612,12 @@
 	});
 </script>
 
+<!-- Full-bleed, borderless editorial stage floating directly on var(--bg-canvas) -->
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div
 	bind:this={stageEl}
 	role="region"
-	aria-label="Interactive 3D Gallery Globe"
+	aria-label="Interactive 3D Editorial Gallery Sphere"
 	onpointerdown={handleStagePointerDown}
 	onpointermove={handleStagePointerMove}
 	onpointerup={handleStagePointerEnd}
@@ -699,110 +627,129 @@
 		parallaxTargetY = 0;
 	}}
 	onkeydown={handleStageKeydown}
-	class="globe-stage relative h-[32rem] w-full overflow-hidden border border-[var(--border-hairline)] bg-[var(--bg-canvas)] select-none sm:h-[38rem] lg:h-[42rem]"
+	class="globe-stage relative h-[78vh] min-h-[540px] max-h-[820px] w-full overflow-hidden bg-[var(--bg-canvas)] select-none"
 >
-	<!-- Background Wireframe Canvas + Projected Tiles (recede softly while Inspect Overlay is active) -->
+	<!-- Layer 1: Editorial Flanking Display Typography & Corner Watermarks -->
+	<div aria-hidden="true" class="pointer-events-none absolute inset-0 z-0 select-none">
+		<span
+			class="absolute top-6 left-5 font-[var(--font-display)] text-[clamp(2.5rem,5.5vw,5rem)] font-bold leading-none tracking-tight text-[var(--ieee-navy)] md:top-1/2 md:left-12 md:-translate-y-1/2 dark:text-[var(--ieee-ink)]"
+		>
+			{activeLabel}
+		</span>
+
+		{#if yearSpanLabel}
+			<span
+				class="absolute top-6 right-5 font-[var(--font-display)] text-[clamp(2.5rem,5.5vw,5rem)] font-bold leading-none tracking-tight text-[var(--ieee-navy)] md:top-1/2 md:right-14 md:-translate-y-1/2 dark:text-[var(--ieee-ink)]"
+			>
+				{yearSpanLabel}
+			</span>
+		{/if}
+
+		<span
+			class="editorial-watermark absolute bottom-2 left-4 font-[var(--font-display)] text-[clamp(3rem,7.5vw,6.5rem)] font-bold leading-none tracking-tighter md:left-10"
+		>
+			IEEE SB
+		</span>
+
+		<span
+			class="editorial-watermark absolute right-4 bottom-2 font-[var(--font-display)] text-[clamp(3rem,7.5vw,6.5rem)] font-bold leading-none tracking-tighter md:right-14"
+		>
+			CE KGR
+		</span>
+	</div>
+
+	<!-- Layer 2: True 3D Perspective Viewport (preserve-3d surface-tangent rig) -->
 	<div
-		class={`relative h-full w-full transition-all duration-200 ease-out ${
+		class={`absolute inset-0 z-10 transition-all duration-200 ease-out ${
 			heldPhoto ? 'globe-receded' : ''
 		}`}
 	>
-		<canvas
-			bind:this={canvasEl}
-			aria-hidden="true"
-			class="pointer-events-none absolute inset-0 h-full w-full"
-		></canvas>
-
-		<!-- Projected 3D DOM Photo Nodes -->
-		<div class="relative h-full w-full">
-			{#each visibleEntries as entry (entry.photo.id)}
-				{@const dims = tileDims[entry.photo.id] ?? defaultTileSize}
-				{@const fmt = detectImageFormat(entry.photo.imageUrl)}
-				{@const isAlphaOrVec = isAlphaOrVectorFormat(fmt)}
-				{@const isFocused = hoveredId === entry.photo.id || pressingId === entry.photo.id}
-				{@const thumbUrl = buildMediaUrl(entry.photo.imageUrl, 'thumb')}
-				<button
-					bind:this={tileEls[entry.photo.id]}
-					data-globe-tile={entry.photo.id}
-					type="button"
-					aria-label={`${entry.photo.title} — ${entry.photo.societyCode ?? 'SB'} ${entry.photo.year}. Hold to inspect or press Enter for lightbox.`}
-					style:width={`${dims.w}px`}
-					style:height={`${dims.h}px`}
-					onpointerenter={(e) => {
-						if (e.pointerType !== 'mouse' || isDragging || heldPhoto || pressingId) return;
-						hoveredId = entry.photo.id;
-						mode = 'HOVERING';
-						targetSpeedMultiplier = 0.15;
-						prefetchInspectImage(entry.photo.imageUrl);
-					}}
-					onpointerleave={() => {
-						if (hoveredId === entry.photo.id) {
-							hoveredId = null;
-							if (!isDragging && !pressingId && !heldPhoto) {
-								mode = 'IDLE';
-								targetSpeedMultiplier = 1;
-							}
-						}
-					}}
-					onfocus={() => {
-						hoveredId = entry.photo.id;
-						targetSpeedMultiplier = 0.15;
-						prefetchInspectImage(entry.photo.imageUrl);
-					}}
-					onblur={() => {
-						if (hoveredId === entry.photo.id) {
-							hoveredId = null;
-							targetSpeedMultiplier = 1;
-						}
-					}}
-					onclick={(e) => {
-						// Mouse & touch taps are disambiguated in pointerup (< 220ms & <= 6px);
-						// keyboard Enter/Space activations have detail === 0.
-						if (e.detail === 0) {
-							onOpenLightbox(entry.originalIndex);
-						}
-					}}
-					oncontextmenu={(e) => e.preventDefault()}
-					class={`globe-tile group absolute top-1/2 left-1/2 overflow-hidden border bg-[var(--bg-surface)] text-left shadow-sm transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ieee-blue)] ${
-						isFocused
-							? 'border-[var(--ieee-blue)] shadow-lg'
-							: 'border-[var(--border-hairline)]'
-					} ${isAlphaOrVec ? 'p-1.5' : 'p-0'}`}
-				>
-					<img
-						use:syncNaturalDimensions={entry.photo}
-						src={thumbUrl}
-						alt={entry.photo.title}
-						draggable="false"
-						loading="eager"
-						decoding="async"
-						onload={(e) => {
-							if (e.currentTarget instanceof HTMLImageElement) {
-								handleTileImageLoad(entry.photo, e.currentTarget);
+		<div class="globe-perspective flex h-full w-full items-center justify-center">
+			<div bind:this={sphereRigEl} class="sphere-rig relative h-0 w-0">
+				{#each visibleNodes as node (node.photo.id)}
+					{@const dims = tileDims[node.photo.id] ?? defaultTileSize}
+					{@const fmt = detectImageFormat(node.photo.imageUrl)}
+					{@const isAlphaOrVec = isAlphaOrVectorFormat(fmt)}
+					{@const isFocused = hoveredId === node.photo.id || pressingId === node.photo.id}
+					{@const thumbUrl = buildMediaUrl(node.photo.imageUrl, 'thumb')}
+					<button
+						bind:this={tileEls[node.photo.id]}
+						data-globe-tile={node.photo.id}
+						type="button"
+						aria-label={`${node.photo.title} — ${node.photo.societyCode ?? 'SB'} ${node.photo.year}. Hold to inspect or press Enter for lightbox.`}
+						style:width={`${dims.w}px`}
+						style:height={`${dims.h}px`}
+						onpointerenter={(e) => {
+							if (e.pointerType !== 'mouse' || isDragging || heldPhoto || pressingId) return;
+							hoveredId = node.photo.id;
+							mode = 'HOVERING';
+							targetSpeedMultiplier = 0.12;
+							prefetchInspectImage(node.photo.imageUrl);
+						}}
+						onpointerleave={() => {
+							if (hoveredId === node.photo.id) {
+								hoveredId = null;
+								if (!isDragging && !pressingId && !heldPhoto) {
+									mode = 'IDLE';
+									targetSpeedMultiplier = 1;
+								}
 							}
 						}}
-						class={`pointer-events-none h-full w-full transition-opacity duration-200 ${
-							fmt === 'svg' ? 'object-contain' : isAlphaOrVec ? 'object-contain' : 'object-cover'
-						} ${loadedTiles[entry.photo.id] ? 'opacity-100' : 'opacity-90'}`}
-					/>
-
-					<span
-						aria-hidden="true"
-						class={`pointer-events-none absolute top-1.5 left-1.5 border border-[var(--border-hairline)] bg-[var(--bg-surface)]/90 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase text-[var(--ieee-sky)] transition-opacity ${
-							isFocused ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+						onfocus={() => {
+							hoveredId = node.photo.id;
+							targetSpeedMultiplier = 0.12;
+							prefetchInspectImage(node.photo.imageUrl);
+						}}
+						onblur={() => {
+							if (hoveredId === node.photo.id) {
+								hoveredId = null;
+								targetSpeedMultiplier = 1;
+							}
+						}}
+						onclick={(e) => {
+							if (e.detail === 0) {
+								onOpenLightbox(node.originalIndex);
+							}
+						}}
+						oncontextmenu={(e) => e.preventDefault()}
+						class={`globe-tile absolute top-0 left-0 overflow-hidden rounded-[2px] border p-1.5 text-left transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ieee-blue)] ${
+							isFocused
+								? 'border-[var(--ieee-blue)] bg-[var(--ieee-navy)] dark:border-[var(--ieee-sky)] dark:bg-[var(--bg-surface)]'
+								: 'border-[var(--ieee-navy)]/15 bg-[var(--ieee-navy)] dark:border-[var(--border-hairline)] dark:bg-[var(--bg-surface)]'
 						}`}
 					>
-						[{entry.photo.societyCode ?? 'SB'}]
-					</span>
-				</button>
-			{/each}
+						<span
+							class={`block h-full w-full overflow-hidden ${
+								isAlphaOrVec ? 'bg-[var(--bg-surface)]' : ''
+							}`}
+						>
+							<img
+								use:syncNaturalDimensions={node.photo}
+								src={thumbUrl}
+								alt={node.photo.title}
+								draggable="false"
+								loading="eager"
+								decoding="async"
+								onload={(e) => {
+									if (e.currentTarget instanceof HTMLImageElement) {
+										handleTileImageLoad(node.photo, e.currentTarget);
+									}
+								}}
+								class={`pointer-events-none h-full w-full transition-opacity duration-200 ${
+									fmt === 'svg' ? 'object-contain' : isAlphaOrVec ? 'object-contain' : 'object-cover'
+								} ${loadedTiles[node.photo.id] ? 'opacity-100' : 'opacity-90'}`}
+							/>
+						</span>
+					</button>
+				{/each}
+			</div>
 		</div>
 
 		<!-- 0ms Circular Hold Charge Ring -->
 		{#if pressingId && chargeCoords && !heldPhoto}
 			<div
 				aria-hidden="true"
-				class="pointer-events-none absolute z-40 -translate-x-1/2 -translate-y-1/2"
+				class="pointer-events-none absolute z-30 -translate-x-1/2 -translate-y-1/2"
 				style:left={`${chargeCoords.x}px`}
 				style:top={`${chargeCoords.y}px`}
 			>
@@ -832,74 +779,23 @@
 		{/if}
 	</div>
 
-	<!-- Top Left Density & Batch Guardrail Pill -->
-	<div
-		data-globe-control
-		class="absolute top-3 left-3 z-30 flex flex-wrap items-center gap-2 sm:top-4 sm:left-4"
-	>
-		<span class="border border-[var(--border-hairline)] bg-[var(--bg-surface)]/92 px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)] backdrop-blur-xs">
-			{#if visibleEntries.length <= 5 && visibleEntries.length >= 2}
-				ORBITAL RING // {visibleEntries.length} PHOTOS
-			{:else if hasMoreThanCap}
-				SHOWING {visibleEntries.length} OF {photos.length}
-			{:else}
-				3D SPHERE // {visibleEntries.length} {visibleEntries.length === 1 ? 'PHOTO' : 'PHOTOS'}
-			{/if}
-		</span>
-
-		{#if hasMoreThanCap}
-			<button
-				type="button"
-				onclick={shuffleBatch}
-				class="inline-flex items-center gap-1.5 border border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--ieee-sky)] transition-colors hover:border-[var(--ieee-blue)]"
-			>
-				<RefreshCw class="h-3 w-3" aria-hidden="true" />
-				<span>Shuffle Batch</span>
-			</button>
-			{#if onSwitchToGrid}
-				<button
-					type="button"
-					onclick={onSwitchToGrid}
-					class="inline-flex items-center gap-1.5 border border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--ieee-ink)] transition-colors hover:border-[var(--ieee-blue)]"
-				>
-					<LayoutGrid class="h-3 w-3" aria-hidden="true" />
-					<span>View All in Grid</span>
-				</button>
-			{/if}
-		{/if}
-	</div>
-
-	<!-- Bottom Floating HUD Telemetry Pill -->
-	<div class="pointer-events-none absolute right-3 bottom-3 left-3 z-30 flex justify-center sm:bottom-4">
-		{#if hoveredEntry && !heldPhoto && !isDragging}
-			{@const glyph = getSocietyGlyph(hoveredEntry.photo.societyCode)}
-			{@const Icon = glyph.icon}
-			<div class="flex max-w-full flex-wrap items-center justify-center gap-2 border border-[var(--ieee-blue)]/45 bg-[var(--bg-surface)]/95 px-3.5 py-1.5 shadow-md backdrop-blur-xs">
-				<span
-					class={`inline-flex items-center gap-1 border px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase ${glyph.badgeClass} ${glyph.iconClass}`}
-				>
-					<Icon class="h-3 w-3" aria-hidden="true" />
-					<span>{hoveredEntry.photo.societyCode ?? 'SB'}</span>
+	<!-- Minimal Hover Caption Line (Zero Idle Chrome; Appears Only When Pointing at a Card) -->
+	{#if hoveredNode && !heldPhoto && !isDragging}
+		<div
+			aria-live="polite"
+			class="pointer-events-none absolute right-6 bottom-5 left-6 z-20 flex justify-center"
+		>
+			<p class="truncate bg-[var(--bg-canvas)]/85 px-3 py-1 font-mono text-[11px] tracking-wide text-[var(--ieee-navy)] backdrop-blur-xs dark:text-[var(--ieee-ink)]">
+				<span class="font-semibold text-[var(--ieee-blue)] dark:text-[var(--ieee-sky)]">
+					[{hoveredNode.photo.societyCode ?? 'SB'}] · {hoveredNode.photo.year}
 				</span>
-				<span class="font-mono text-[11px] font-semibold text-[var(--ieee-sky)]">
-					{hoveredEntry.photo.year}
-				</span>
-				<span aria-hidden="true" class="text-[var(--border-hairline)]">—</span>
-				<span class="max-w-[16rem] truncate font-[var(--font-display)] text-xs font-bold text-[var(--ieee-ink)] sm:max-w-md sm:text-sm">
-					{hoveredEntry.photo.title}
-				</span>
-				<span class="border-l border-[var(--border-hairline)] pl-2 font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--ieee-cyan)]">
-					HOLD TO INSPECT
-				</span>
-			</div>
-		{:else if !heldPhoto}
-			<div class="border border-[var(--border-hairline)] bg-[var(--bg-surface)]/90 px-3 py-1 font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)] backdrop-blur-xs">
-				{isDragging
-					? 'SPINNING TRACKBALL...'
-					: 'DRAG TO ORBIT · HOLD TILE TO INSPECT · TAP FOR LIGHTBOX'}
-			</div>
-		{/if}
-	</div>
+				<span aria-hidden="true" class="mx-2 text-[var(--text-muted)]">—</span>
+				<span>{hoveredNode.photo.title}</span>
+				<span aria-hidden="true" class="mx-2 text-[var(--text-muted)]">·</span>
+				<span class="uppercase text-[var(--text-muted)]">Hold to inspect</span>
+			</p>
+		</div>
+	{/if}
 </div>
 
 <GalleryInspectOverlay photo={heldPhoto} sourceOrigin={heldOrigin} onRelease={releaseInspectHold} />
@@ -917,11 +813,26 @@
 		cursor: grabbing;
 	}
 
+	.globe-perspective {
+		perspective: 1150px;
+		perspective-origin: 50% 50%;
+	}
+
+	.sphere-rig {
+		transform-style: preserve-3d;
+		will-change: transform;
+	}
+
 	.globe-tile {
+		backface-visibility: visible;
 		-webkit-touch-callout: none;
 		-webkit-user-select: none;
 		user-select: none;
 		will-change: transform, opacity;
+	}
+
+	.editorial-watermark {
+		color: color-mix(in srgb, var(--ieee-ink) 6%, transparent);
 	}
 
 	.globe-receded {
